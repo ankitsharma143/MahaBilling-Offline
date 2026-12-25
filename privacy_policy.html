@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — MahaBilling</title>
+  <meta name="description" content="Official Privacy Policy for the MahaBilling offline billing and ERP application.">
+  <style>
+    :root {
+      --primary: #0f2c73;
+      --primary-mid: #1d4ed8;
+      --accent: #f59e0b;
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --text: #1e293b;
+      --muted: #475569;
+      --border: #dbe4f0;
+      --ok-bg: #f0fdf4;
+      --ok-border: #bbf7d0;
+      --ok-text: #166534;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-mid) 100%);
+      color: #ffffff;
+      padding: 48px 20px 56px;
+      border-bottom: 4px solid var(--accent);
+    }
+
+    .hero-inner {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .brand-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(251, 191, 36, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 19px;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      flex: none;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #fde68a;
+    }
+
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 38px);
+      font-weight: 800;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    .hero-meta {
+      font-size: 14px;
+      color: #dbeafe;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: -28px auto 48px;
+      padding: 0 20px;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 16px;
+      box-shadow: 0 6px 20px rgba(15, 44, 115, 0.06);
+    }
+
+    .summary-card strong {
+      display: block;
+      font-size: 14px;
+      color: var(--primary);
+      margin-bottom: 4px;
+    }
+
+    .summary-card span {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .policy-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: clamp(24px, 4vw, 42px);
+      box-shadow: 0 10px 30px rgba(15, 44, 115, 0.06);
+    }
+
+    .callout {
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 14.5px;
+      margin-bottom: 28px;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    section {
+      margin-bottom: 28px;
+    }
+
+    section:last-of-type {
+      margin-bottom: 0;
+    }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #e8eef7;
+    }
+
+    p {
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 8px 0 12px 22px;
+      color: var(--text);
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    .contact-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin-top: 12px;
+    }
+
+    .contact-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 10px;
+    }
+
+    .contact-item {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .contact-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .contact-value a {
+      color: var(--primary-mid);
+      font-weight: 700;
+      text-decoration: none;
+      word-break: break-word;
+    }
+
+    .contact-value a:hover {
+      text-decoration: underline;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 26px;
+      padding-bottom: 12px;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .hero {
+        background: #0f2c73 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .policy-card, .summary-card {
+        box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand-row">
+        <div class="brand-badge" aria-hidden="true">MB</div>
+        <div class="brand-name">MahaBilling</div>
+      </div>
+      <h1>Privacy Policy</h1>
+      <div class="hero-meta">
+        <span>Effective Date: December 25, 2026</span>
+        <span>•</span>
+        <span>Last Updated: December 25, 2026</span>
+        <span>•</span>
+        <span>Platforms: iOS, Android &amp; Desktop</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="summary-grid" aria-label="Privacy Summary">
+      <div class="summary-card">
+        <strong>Data Not Collected</strong>
+        <span>MahaBilling does not collect, harvest, or sell your personal or business data.</span>
+      </div>
+      <div class="summary-card">
+        <strong>100% Offline Storage</strong>
+        <span>All invoices, ledgers, and records stay strictly on your own device.</span>
+      </div>
+      <div class="summary-card">
+        <strong>No Ads or Tracking</strong>
+        <span>Zero third-party analytics SDKs, ad networks, or cross-app tracking.</span>
+      </div>
+      <div class="summary-card">
+        <strong>Full User Control</strong>
+        <span>Export backups anytime or erase all local data by uninstalling the app.</span>
+      </div>
+    </div>
+
+    <article class="policy-card">
+      <div class="callout">
+        <strong>In Plain Language:</strong> MahaBilling is built as an offline-first billing and business management application. Your invoices, customer and supplier records, inventory, and financial reports are stored only on your device—never on our servers.
+      </div>
+
+      <section id="overview">
+        <h2>1. Overview</h2>
+        <p>This Privacy Policy explains how <strong>MahaBilling</strong> ("the App", "we", "our", or "us") handles information when you install and use MahaBilling on mobile (iOS / Android) or desktop devices. We are committed to protecting your privacy and complying with Apple App Store and Google Play Store privacy requirements.</p>
+      </section>
+
+      <section id="data-collection">
+        <h2>2. Information We Do Not Collect</h2>
+        <p>MahaBilling operates without requiring user account registration or cloud synchronization. We do <strong>not</strong> collect, transmit, store on external servers, sell, or share any of the following:</p>
+        <ul>
+          <li>Personal identification information (such as your name, address, or government/tax IDs)</li>
+          <li>Business records, invoices, customer/supplier lists, inventory, or accounting ledgers</li>
+          <li>Device identifiers, advertising IDs (IDFA / AAID), precise location, contacts, or browsing history</li>
+          <li>Usage analytics, behavioral profiling, or crash telemetry sent to third-party trackers</li>
+        </ul>
+      </section>
+
+      <section id="local-storage">
+        <h2>3. Local Data Storage on Your Device</h2>
+        <p>All data you enter into MahaBilling—including company details, logos, products, parties, bills, receipts, payments, and reports—is saved exclusively in local on-device storage (such as local application storage and IndexedDB). Because we do not operate a cloud backend for your records, we have no access to, and cannot view or recover, data stored on your device.</p>
+      </section>
+
+      <section id="network-updates">
+        <h2>4. Optional Internet Access &amp; App Updates</h2>
+        <p>MahaBilling functions completely offline for daily billing and ERP operations. If you choose to check for new application versions when an internet connection is available, the App may make a read-only request to the public GitHub Releases API solely to check the latest release version number and download link. No personal information or business data is included in this update check.</p>
+      </section>
+
+      <section id="permissions">
+        <h2>5. Device Permissions</h2>
+        <p>Depending on your device and how you use the App, MahaBilling may request standard system permissions strictly for user-initiated actions:</p>
+        <ul>
+          <li><strong>Files / Storage Access:</strong> Used only when you choose to save exported PDFs/reports, create or restore local backup files, or attach your own company logo image.</li>
+          <li><strong>Network Access (Optional):</strong> Used only if you check for or download an app update, or open an external link you explicitly tap.</li>
+        </ul>
+        <p>MahaBilling does not access your camera, microphone, contacts, SMS, or location in the background.</p>
+      </section>
+
+      <section id="backups-sharing">
+        <h2>6. User-Initiated Exports &amp; Sharing</h2>
+        <p>When you export an invoice, report, or database backup file and share it via email, messaging apps, cloud drives, or printers, that action is initiated directly by you through your operating system's native share or download tools. Once exported, the handling of those files is governed by the privacy policies of the services or apps you choose to share them with.</p>
+      </section>
+
+      <section id="data-security">
+        <h2>7. Data Security, Retention &amp; Deletion</h2>
+        <p>Because all records remain on your device, your data security depends on your device's passcode, biometric lock, and operating system protections. We recommend creating regular local backups of your data.</p>
+        <p><strong>Data Deletion:</strong> You have complete control over your data at all times. You can delete individual records inside the App, clear the App's storage in your device settings, or uninstall MahaBilling to permanently remove all locally stored data from your device.</p>
+      </section>
+
+      <section id="children">
+        <h2>8. Children's Privacy</h2>
+        <p>MahaBilling is a commercial billing and inventory tool designed for business owners and professionals. It is not directed to children under the age of 13 (or the minimum age of digital consent in your jurisdiction), and we do not knowingly collect personal information from children.</p>
+      </section>
+
+      <section id="changes">
+        <h2>9. Changes to This Privacy Policy</h2>
+        <p>We may update this Privacy Policy from time to time to reflect app improvements or legal and platform policy updates. Any changes will be posted on this page with an updated "Last Updated" date.</p>
+      </section>
+
+      <section id="contact">
+        <h2>10. Contact Us</h2>
+        <p>If you have any questions, privacy requests, or support inquiries regarding MahaBilling or this Privacy Policy, please contact us directly:</p>
+        <div class="contact-box">
+          <strong>MahaBilling Support</strong>
+          <div class="contact-grid">
+            <div class="contact-item">
+              <div class="contact-label">Email</div>
+              <div class="contact-value"><a href="mailto:ankitbhartiya143@gmail.com">ankitbhartiya143@gmail.com</a></div>
+            </div>
+            <div class="contact-item">
+              <div class="contact-label">Phone</div>
+              <div class="contact-value"><a href="tel:+917500343487">+91 7500343487</a></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <footer>
+      &copy; 2026 MahaBilling. All rights reserved.
+    </footer>
+  </main>
+</body>
+</html>
