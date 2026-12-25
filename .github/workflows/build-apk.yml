@@ -1,141 +1,97 @@
-name: Build MahaBilling APK & EXE
+name: Build & Release MahaBilling (APK + EXE)
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.0.1, leave blank to use package.json)'
-        required: false
-        default: ''
+        description: 'Release version tag (jaise: v1.0.1)'
+        required: true
+        default: 'v1.0.1'
 
 permissions:
   contents: write
 
 jobs:
-  build-android-apk:
+  # ============================================================
+  # 1. ANDROID APK BUILD (Capacitor + Gradle)
+  # ============================================================
+  build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Resolve Version Tag
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          CLEAN_VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Setup Java 21
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Resolve Version
-        id: ver
+      - name: Prepare Web Assets, Version & Icon
         run: |
-          PKG_VER=$(node -p "require('./package.json').version")
-          TAG_VER="${{ github.event.inputs.version }}"
-          if [ -z "$TAG_VER" ]; then TAG_VER="$PKG_VER"; fi
-          echo "version=$TAG_VER" >> $GITHUB_OUTPUT
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Add Android Platform & Apply MahaBilling Icon
-        run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
+          mkdir -p www
+          if [ -f "MahaBilling.html" ]; then
+            cp MahaBilling.html www/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            echo "ERROR: MahaBilling.html ya index.html repo mein nahi mila!"
+            exit 1
           fi
-          cp -rf assets/android-icons/mipmap-* android/app/src/main/res/
-          npx cap sync android
 
-      - name: Build Android APK (Gradle)
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          python3 - << 'PYEOF'
+          import base64, os, re
 
-      - name: Prepare APK output
-        run: |
-          mkdir -p release-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-apk/MahaBilling-v${{ steps.ver.outputs.version }}.apk"
+          ver = os.environ.get("CLEAN_VER", "1.0.0")
+          with open("www/index.html", "r", encoding="utf-8") as f:
+              html = f.read()
 
-      - name: Upload Android APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: MahaBilling-Android-APK
-          path: release-apk/*.apk
+          # App ke andar current version update karein taaki update loop na ho
+          html = re.sub(
+              r"window\.MAHABILLING_VERSION\s*=\s*'[^']+'",
+              f"window.MAHABILLING_VERSION = '{ver}'",
+              html,
+          )
+          html = html.replace("v1.0.0", f"v{ver}")
+          with open("www/index.html", "w", encoding="utf-8") as f:
+              f.write(html)
 
-  build-windows-exe:
-    name: Build Windows EXE
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build Windows EXE (Installer + Portable)
-        run: npm run build:win
-
-      - name: Upload Windows EXE Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: MahaBilling-Windows-EXE
-          path: dist/*.exe
-
-  publish-github-release:
-    name: Publish GitHub Release (Auto-Update)
-    needs: [build-android-apk, build-windows-exe]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Resolve Release Tag
-        id: rel
-        run: |
-          PKG_VER=$(node -p "require('./package.json').version")
-          IN_VER="${{ github.event.inputs.version }}"
-          VER="${IN_VER:-$PKG_VER}"
-          echo "tag=v${VER#v}" >> $GITHUB_OUTPUT
-
-      - name: Download APK Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: MahaBilling-Android-APK
-          path: release-files
-
-      - name: Download EXE Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: MahaBilling-Windows-EXE
-          path: release-files
-
-      - name: Publish GitHub Release with APK & EXE
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.rel.outputs.tag }}
-          name: MahaBilling ${{ steps.rel.outputs.tag }}
-          body: |
-            ## MahaBilling ${{ steps.rel.outputs.tag }}
-            - **Android APK**: `MahaBilling-*.apk`
-            - **Windows Installer & Portable EXE**: `MahaBilling-Setup-*.exe` / `MahaBilling-Portable-*.exe`
-            - 100% Offline ERP & Billing + Automatic GitHub Update Check when online.
-          files: |
-            release-files/*.apk
-            release-files/*.exe
+          # Agar repo mein mahabilling-icon-512.png nahi hai to HTML se extract karein
+          if not os.path.exists("mahabilling-icon-512.png"):
+              m = re.search(r"ICON_512_DATA\s*=\s*'data:image/png;base64,([^']+)'", html)
+              if m:
+                  with open("mahabilling-icon-512.png", "wb") as out:
+                      out.write(base64.b64decode(m.group(1)))
+          PYEOF
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLEAN_VER: ${{ steps.ver.outputs.clean }}
+
+      - name: Initialize Capacitor Android Project
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.mahabilling.app",
+            "appName
