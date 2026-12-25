@@ -1,0 +1,9 @@
+{
+  "name": "mahabilling",
+  "version": "1.0.0",
+  "description": "MahaBilling Offline ERP & Billing App",
+  "main": "main.js",
+  "scripts": {
+    "build": "echo Ready"
+  }
+}
