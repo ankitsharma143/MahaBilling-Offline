@@ -1,4 +1,4 @@
-name: Build & Release MahaBilling (Signed APK + Windows EXE)
+name: Build & Release MahaBilling (APK + Windows EXE)
 
 on:
   push:
@@ -9,13 +9,14 @@ on:
       - 'package.json'
       - 'electron/**'
       - 'assets/**'
+      - 'scripts/**'
       - '.github/workflows/**'
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (optional, e.g. 1.0.1 — blank = package.json version)'
+        description: 'Custom version (optional, e.g. 1.1.0 — blank = auto 1.0.<run_number>)'
         required: false
         default: ''
 
@@ -37,7 +38,8 @@ jobs:
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VER="${GITHUB_REF#refs/tags/v}"
           else
-            VER=$(node -p "require('./package.json').version")
+            BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+            VER="${BASE}.${{ github.run_number }}"
           fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -46,23 +48,10 @@ jobs:
   build-android:
     needs: resolve-version
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signcheck.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Sync Root index.html to www/index.html if present
-        run: |
-          mkdir -p www
-          if [ -f "index.html" ]; then
-            cp -f index.html www/index.html
-          fi
-          test -f www/index.html || (echo "::error::Neither index.html nor www/index.html found!" && exit 1)
-
-      - name: Check Android Signing Secrets
-        run: |
-          if [ -z "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ] || [ -z "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" ] || [ -z "${{ secrets.ANDROID_KEY_ALIAS }}" ] || [ -z "${{ secrets.ANDROID_KEY_PASSWORD }}" ]; then
-            echo "::error::Missing Android signing secrets! Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD in Repo Settings -> Secrets and variables -> Actions."
-            exit 1
-          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -73,35 +62,42 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Check Android Signing Secrets
+        id: signcheck
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" ] && [ -n "${{ secrets.ANDROID_KEY_ALIAS }}" ] && [ -n "${{ secrets.ANDROID_KEY_PASSWORD }}" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Android signing secrets not set — building debug-signed APK. Add the 4 secrets from GITHUB_SECRETS.txt for permanent release signing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install Dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Inject Version & Default GitHub Repo into App
+      - name: Sync index.html & Inject Version + GitHub Repo
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          if [ -f scripts/inject-release-meta.js ]; then
-            node scripts/inject-release-meta.js
-          fi
+        run: node scripts/inject-release-meta.js
 
-      - name: Generate Android Project & Configure Signed Release
+      - name: Generate Android Project & Apply Icons + Version
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+          USE_RELEASE_SIGNING: ${{ steps.signcheck.outputs.signed }}
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          if [ -f scripts/setup-android-signing.js ]; then
-            node scripts/setup-android-signing.js
-          fi
+          node scripts/setup-android-signing.js
           npx cap sync android
 
-      - name: Decode Release Keystore
+      - name: Decode Release Keystore (if secrets present)
+        if: steps.signcheck.outputs.signed == 'true'
         run: |
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/mahabilling-release.jks
 
-      - name: Build Signed Release APK
+      - name: Build Android APK
         env:
           ANDROID_KEYSTORE_PATH: mahabilling-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -110,10 +106,15 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../MahaBilling.apk
+          if [ "${{ steps.signcheck.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../MahaBilling.apk
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../MahaBilling.apk
+          fi
 
-      - name: Upload Signed APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MahaBilling-APK
@@ -133,72 +134,30 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Sync Root index.html & Prepare Clean Electron Config
+      - name: Prepare Clean Electron Package & Version
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
         run: |
-          mkdir -p www
-          if [ -f "index.html" ]; then
-            cp -f index.html www/index.html
-          fi
-          test -f www/index.html || (echo "::error::Neither index.html nor www/index.html found!" && exit 1)
-
           node -e '
             const fs = require("fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             pkg.version = process.env.RELEASE_VERSION || pkg.version || "1.0.0";
-            pkg.author = pkg.author || "MahaBilling";
             pkg.dependencies = {};
-            pkg.devDependencies = pkg.devDependencies || {};
-            pkg.devDependencies.electron = pkg.devDependencies.electron || "^31.7.7";
-            pkg.devDependencies["electron-builder"] = "^25.1.8";
-            pkg.build = pkg.build || {};
-            pkg.build.appId = pkg.build.appId || "com.mahabilling.erp";
-            pkg.build.productName = pkg.build.productName || "MahaBilling";
-            pkg.build.directories = { output: "dist-win" };
-            pkg.build.files = [
-              "electron/**/*",
-              "www/**/*",
-              "assets/icon.ico",
-              "assets/icon-512.png",
-              "assets/icon.png",
-              "!node_modules/**/*"
-            ];
-            const hasIco = fs.existsSync("assets/icon.ico");
-            pkg.build.win = Object.assign({}, pkg.build.win, {
-              target: [{ target: "nsis", arch: ["x64"] }],
-              artifactName: "MahaBilling-Setup.exe"
-            });
-            if (hasIco) pkg.build.win.icon = "assets/icon.ico";
-            pkg.build.nsis = Object.assign({
-              oneClick: false,
-              allowToChangeInstallationDirectory: true,
-              createDesktopShortcut: true,
-              createStartMenuShortcut: true,
-              shortcutName: "MahaBilling"
-            }, pkg.build.nsis);
-            if (hasIco) {
-              pkg.build.nsis.installerIcon = "assets/icon.ico";
-              pkg.build.nsis.uninstallerIcon = "assets/icon.ico";
-            }
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
-            console.log("Prepared clean package.json for Windows EXE v" + pkg.version);
+            console.log("Prepared Windows build package.json v" + pkg.version);
           '
 
       - name: Install Electron Dependencies
         shell: bash
         run: npm install --no-audit --no-fund
 
-      - name: Inject Version & Default GitHub Repo into App
+      - name: Sync index.html & Inject Version + GitHub Repo
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          if [ -f scripts/inject-release-meta.js ]; then
-            node scripts/inject-release-meta.js
-          fi
+        run: node scripts/inject-release-meta.js
 
       - name: Build Windows EXE Installer
         shell: bash
@@ -218,28 +177,29 @@ jobs:
     if: always() && needs.resolve-version.result == 'success' && (needs.build-android.result == 'success' || needs.build-windows.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - name: Download APK Artifact (if built)
+      - name: Download APK Artifact
         if: needs.build-android.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: MahaBilling-APK
           path: release-files
 
-      - name: Download EXE Artifact (if built)
+      - name: Download EXE Artifact
         if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: MahaBilling-EXE
           path: release-files
 
-      - name: Create or Update GitHub Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve-version.outputs.tag }}
           name: MahaBilling ${{ needs.resolve-version.outputs.tag }}
           body: |
             ## MahaBilling ${{ needs.resolve-version.outputs.tag }}
-            - **Android (Signed Release APK):** `MahaBilling.apk` (in-place update supported — offline data safe)
+            - **Android APK:** `MahaBilling.apk`
             - **Windows Installer (EXE):** `MahaBilling-Setup.exe`
+            - Installed apps auto-detect this update whenever internet is available while keeping all ERP data 100% offline.
           files: |
             release-files/*
