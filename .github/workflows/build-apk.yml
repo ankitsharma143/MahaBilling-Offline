@@ -1,205 +1,293 @@
-name: Build & Release MahaBilling (APK + Windows EXE)
+name: Build & Release MahaBilling (APK + EXE)
 
 on:
   push:
-    branches: [ main, master ]
-    paths:
-      - 'index.html'
-      - 'www/**'
-      - 'package.json'
-      - 'electron/**'
-      - 'assets/**'
-      - 'scripts/**'
-      - '.github/workflows/**'
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Custom version (optional, e.g. 1.1.0 — blank = auto 1.0.<run_number>)'
-        required: false
-        default: ''
+        description: 'Release Version Tag (jaise v1.0.1)'
+        required: true
+        default: 'v1.0.1'
 
 permissions:
   contents: write
 
 jobs:
-  resolve-version:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.ver.outputs.version }}
-      tag: ${{ steps.ver.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VER="${{ github.event.inputs.version }}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            VER="${GITHUB_REF#refs/tags/v}"
-          else
-            BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
-            VER="${BASE}.${{ github.run_number }}"
-          fi
-          VER="${VER#v}"
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
-
+  # ==========================================
+  # 1. ANDROID APK BUILD (Capacitor + Gradle)
+  # ==========================================
   build-android:
-    needs: resolve-version
     runs-on: ubuntu-latest
-    outputs:
-      signed: ${{ steps.signcheck.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
-      - name: Check Android Signing Secrets
-        id: signcheck
+      - name: Resolve Version
+        id: ver
         run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" ] && [ -n "${{ secrets.ANDROID_KEY_ALIAS }}" ] && [ -n "${{ secrets.ANDROID_KEY_PASSWORD }}" ]; then
-            echo "signed=true" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
           else
-            echo "::warning::Android signing secrets not set — building debug-signed APK. Add the 4 secrets from GITHUB_SECRETS.txt for permanent release signing."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            TAG="${GITHUB_REF_NAME}"
           fi
+          CLEAN="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean=$CLEAN" >> "$GITHUB_OUTPUT"
 
-      - name: Install Dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Sync index.html & Inject Version + GitHub Repo
-        env:
-          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/inject-release-meta.js
-
-      - name: Generate Android Project & Apply Icons + Version
-        env:
-          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-          USE_RELEASE_SIGNING: ${{ steps.signcheck.outputs.signed }}
+      - name: Prepare Web Assets & Sync App Version
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
+          mkdir -p android-build/www
+          if [ -f "MahaBilling.html" ]; then
+            cp MahaBilling.html android-build/www/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html android-build/www/index.html
+          else
+            echo "Error: MahaBilling.html ya index.html repo mein nahi mila!"
+            exit 1
           fi
-          node scripts/setup-android-signing.js
+          # App ke andar installed version ko automatically release tag se match karein
+          sed -i "s/window.MAHABILLING_VERSION = '[^']*'/window.MAHABILLING_VERSION = '${{ steps.ver.outputs.clean }}'/g" android-build/www/index.html
+
+      - name: Initialize Capacitor Android Project
+        working-directory: android-build
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.mahabilling.app",
+            "appName": "MahaBilling",
+            "webDir": "www",
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          EOF
+          npx cap add android
           npx cap sync android
 
-      - name: Decode Release Keystore (if secrets present)
-        if: steps.signcheck.outputs.signed == 'true'
+      - name: Set MahaBilling Launcher Icon & VersionCode
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/mahabilling-release.jks
+          VER_CLEAN="${{ steps.ver.outputs.clean }}"
+          VER_CODE=$(echo "$VER_CLEAN" | awk -F. '{ printf("%d", $1*10000 + $2*100 + $3) }')
+          [ -z "$VER_CODE" ] || [ "$VER_CODE" -le 0 ] && VER_CODE=10000
+
+          sed -i "s/versionCode 1/versionCode ${VER_CODE}/g" android-build/android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"${VER_CLEAN}\"/g" android-build/android/app/build.gradle
+
+          if [ -f "mahabilling-icon-512.png" ]; then
+            command -v convert >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+            RES="android-build/android/app/src/main/res"
+            convert mahabilling-icon-512.png -resize 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
+            convert mahabilling-icon-512.png -resize 48x48   "$RES/mipmap-mdpi/ic_launcher_round.png"
+            convert mahabilling-icon-512.png -resize 108x108 "$RES/mipmap-mdpi/ic_launcher_foreground.png"
+            convert mahabilling-icon-512.png -resize 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
+            convert mahabilling-icon-512.png -resize 72x72   "$RES/mipmap-hdpi/ic_launcher_round.png"
+            convert mahabilling-icon-512.png -resize 162x162 "$RES/mipmap-hdpi/ic_launcher_foreground.png"
+            convert mahabilling-icon-512.png -resize 96x96   "$RES/mipmap-xhdpi/ic_launcher.png"
+            convert mahabilling-icon-512.png -resize 96x96   "$RES/mipmap-xhdpi/ic_launcher_round.png"
+            convert mahabilling-icon-512.png -resize 216x216 "$RES/mipmap-xhdpi/ic_launcher_foreground.png"
+            convert mahabilling-icon-512.png -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+            convert mahabilling-icon-512.png -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher_round.png"
+            convert mahabilling-icon-512.png -resize 324x324 "$RES/mipmap-xxhdpi/ic_launcher_foreground.png"
+            convert mahabilling-icon-512.png -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+            convert mahabilling-icon-512.png -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
+            convert mahabilling-icon-512.png -resize 432x432 "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
+          fi
 
       - name: Build Android APK
-        env:
-          ANDROID_KEYSTORE_PATH: mahabilling-release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android-build/android
         run: |
-          cd android
           chmod +x gradlew
-          if [ "${{ steps.signcheck.outputs.signed }}" = "true" ]; then
-            ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk ../MahaBilling.apk
-          else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk ../MahaBilling.apk
-          fi
+          ./gradlew assembleDebug
+          mkdir -p ../../release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk "../../release-assets/MahaBilling-${{ steps.ver.outputs.tag }}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MahaBilling-APK
-          path: MahaBilling.apk
+          name: mahabilling-apk
+          path: release-assets/*.apk
 
+  # ==========================================
+  # 2. WINDOWS EXE BUILD (Electron + NSIS)
+  # ==========================================
   build-windows:
-    needs: resolve-version
     runs-on: windows-latest
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      WIN_CSC_LINK: ''
-      ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Prepare Clean Electron Package & Version
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.version = process.env.RELEASE_VERSION || pkg.version || "1.0.0";
-            pkg.dependencies = {};
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
-            console.log("Prepared Windows build package.json v" + pkg.version);
-          '
-
-      - name: Install Electron Dependencies
-        shell: bash
-        run: npm install --no-audit --no-fund
-
-      - name: Sync index.html & Inject Version + GitHub Repo
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/inject-release-meta.js
-
-      - name: Build Windows EXE Installer
+      - name: Resolve Version
+        id: ver
         shell: bash
         run: |
-          npx electron-builder --win nsis --x64 --publish never || \
-          npx electron-builder --win nsis --x64 --publish never -c.win.signAndEditExecutable=false
-          ls -lh dist-win/
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          CLEAN="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean=$CLEAN" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Windows EXE Artifact
+      - name: Prepare Electron App & Icon
+        shell: bash
+        run: |
+          mkdir -p win-build/build
+          if [ -f "MahaBilling.html" ]; then
+            cp MahaBilling.html win-build/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html win-build/index.html
+          else
+            echo "Error: MahaBilling.html ya index.html repo mein nahi mila!"
+            exit 1
+          fi
+
+          # App ke andar installed version ko automatically release tag se match karein
+          sed -i "s/window.MAHABILLING_VERSION = '[^']*'/window.MAHABILLING_VERSION = '${{ steps.ver.outputs.clean }}'/g" win-build/index.html
+
+          if [ -f "mahabilling-icon-512.png" ]; then
+            cp mahabilling-icon-512.png win-build/build/icon.png
+          fi
+
+          cat << 'EOF' > win-build/main.js
+          const { app, BrowserWindow, shell } = require('electron');
+          const path = require('path');
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1366,
+              height: 820,
+              title: 'MahaBilling',
+              autoHideMenuBar: true,
+              icon: path.join(__dirname, 'build', 'icon.png'),
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false
+              }
+            });
+            win.maximize();
+            win.loadFile('index.html');
+
+            // GitHub Release / APK / EXE download links ko system browser mein kholein
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (/^https?:\/\//i.test(url)) {
+                shell.openExternal(url);
+                return { action: 'deny' };
+              }
+              return { action: 'allow' };
+            });
+          }
+
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => {
+            if (process.platform !== 'darwin') app.quit();
+          });
+          EOF
+
+          cat << EOF > win-build/package.json
+          {
+            "name": "mahabilling",
+            "productName": "MahaBilling",
+            "version": "${{ steps.ver.outputs.clean }}",
+            "description": "MahaBilling Offline ERP & Billing Suite",
+            "main": "main.js",
+            "build": {
+              "appId": "com.mahabilling.desktop",
+              "productName": "MahaBilling",
+              "directories": {
+                "buildResources": "build",
+                "output": "dist"
+              },
+              "files": [
+                "main.js",
+                "index.html",
+                "build/**/*"
+              ],
+              "win": {
+                "target": [
+                  {
+                    "target": "nsis",
+                    "arch": ["x64"]
+                  }
+                ],
+                "artifactName": "MahaBilling-Setup-v\${version}.exe"
+              },
+              "nsis": {
+                "oneClick": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "createStartMenuShortcut": true,
+                "shortcutName": "MahaBilling"
+              }
+            }
+          }
+          EOF
+
+      - name: Install Electron & Build Windows EXE
+        working-directory: win-build
+        run: |
+          npm install --save-dev electron@31 electron-builder@24
+          npx electron-builder --win nsis --x64
+
+      - name: Upload EXE Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MahaBilling-EXE
-          path: dist-win/MahaBilling-Setup.exe
+          name: mahabilling-exe
+          path: win-build/dist/*.exe
 
-  publish-release:
-    needs: [resolve-version, build-android, build-windows]
-    if: always() && needs.resolve-version.result == 'success' && (needs.build-android.result == 'success' || needs.build-windows.result == 'success')
+  # ==========================================
+  # 3. PUBLISH GITHUB RELEASE (Auto-Updater)
+  # ==========================================
+  release:
+    needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download APK Artifact
-        if: needs.build-android.result == 'success'
+      - name: Resolve Version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download Built Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: MahaBilling-APK
-          path: release-files
+          path: artifacts
 
-      - name: Download EXE Artifact
-        if: needs.build-windows.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: MahaBilling-EXE
-          path: release-files
-
-      - name: Publish GitHub Release
+      - name: Create GitHub Release with APK & EXE
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.resolve-version.outputs.tag }}
-          name: MahaBilling ${{ needs.resolve-version.outputs.tag }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: MahaBilling ${{ steps.ver.outputs.tag }}
           body: |
-            ## MahaBilling ${{ needs.resolve-version.outputs.tag }}
-            - **Android APK:** `MahaBilling.apk`
-            - **Windows Installer (EXE):** `MahaBilling-Setup.exe`
-            - Installed apps auto-detect this update whenever internet is available while keeping all ERP data 100% offline.
+            ### MahaBilling ${{ steps.ver.outputs.tag }}
+            - **Android:** `MahaBilling-${{ steps.ver.outputs.tag }}.apk`
+            - **Windows:** `MahaBilling-Setup-${{ steps.ver.outputs.tag }}.exe`
           files: |
-            release-files/*
+            artifacts/mahabilling-apk/*.apk
+            artifacts/mahabilling-exe/*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
